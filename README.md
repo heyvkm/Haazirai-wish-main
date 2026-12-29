@@ -3,3 +3,5 @@ An intelligent attendance system using AI, facial recognition, voice authenticat
 
 
 See the [complete project workflow](docs/WORKFLOW.md).
+
+See also the [deep workflow](docs/WORKFLOW_DEEP.md).

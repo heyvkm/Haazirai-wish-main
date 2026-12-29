@@ -2,6 +2,8 @@
 
 Haazir AI is an attendance system that marks students present using **face recognition** and **voice recognition**, with separate portals for teachers and students.
 
+For function and database level detail, read [WORKFLOW_DEEP.md](WORKFLOW_DEEP.md).
+
 ## Contents
 1. [Tech stack](#1-tech-stack)
 2. [Architecture](#2-architecture)
