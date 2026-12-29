@@ -8,16 +8,50 @@ import io
 def load_voice_encoding():
     return VoiceEncoder()
 
+def check_voice_quality(audio, sr):
+    """
+    Return None if the recording is clear enough to enroll, else the reason.
+    """
+    if len(audio) < sr:
+        return "Recording is too short. Please speak for 3-4 seconds."
+
+    if np.mean(np.abs(audio) >= 0.99) > 0.01:
+        return "Voice is distorted (too loud). Keep the mic a little away and record again."
+
+    # loudness of each small frame: quiet frames show the noise, loud frames the voice
+    frames = librosa.feature.rms(y=audio, frame_length=1024, hop_length=512)[0]
+    noise, voice = np.percentile(frames, [10, 90])
+
+    if voice < 0.01:
+        return "Voice is too low. Speak louder, closer to the mic."
+
+    if voice < noise * 3:
+        return "Too much background noise. Record again in a quiet place."
+
+    speech_samples = sum(end - start for start, end in librosa.effects.split(audio, top_db=30))
+    if speech_samples < sr * 1.5:
+        return "Not enough speech. Please say a full sentence."
+
+    return None
+
+
 def get_voice_embedding(audio_bytes):
+    """
+    Return (embedding, None) for a clear recording, else (None, reason).
+    """
     try:
-        encoder = load_voice_encoding()
         audio, sr = librosa.load(io.BytesIO(audio_bytes), sr=16000)
+
+        problem = check_voice_quality(audio, sr)
+        if problem:
+            return None, problem
+
+        encoder = load_voice_encoding()
         wav = preprocess_wav(audio)
         embedding = encoder.embed_utterance(wav)
-        return embedding.tolist()  # 256 Dim. vector list
+        return embedding.tolist(), None  # 256 Dim. vector list
     except Exception as e:
-        st.error(f"Voice recog error: {e}")
-        return None
+        return None, f"Voice recog error: {e}"
 
 def identify_speaker(new_embedding, candidate_dict, threshold=0.65):
     if new_embedding is None or not candidate_dict:

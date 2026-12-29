@@ -37,6 +37,11 @@ def create_student(new_name,face_embedding=None,voice_embedding=None):
     return response.data
     
     
+def check_subject_code_exists(sub_code):
+    # students join by code alone, so it must be unique across all teachers
+    response=supabase.table('subjects').select('subject_code').eq('subject_code',sub_code).execute()
+    return len(response.data)>0
+
 def create_subjects(sub_code,sub_name,sub_section,teacher_id):
     data={'subject_code':sub_code,'name':sub_name,'section':sub_section,'teacher_id':teacher_id}
     response=supabase.table('subjects').insert(data).execute()
@@ -65,6 +70,22 @@ def get_teacher_subjects(teacher_id):
 
     return subjects
 
+def delete_subject(subject_id,teacher_id):
+    # only the teacher who owns the subject can delete it
+    owned=supabase.table('subjects').select('subject_id').eq('subject_id',subject_id).eq('teacher_id',teacher_id).execute()
+    if not owned.data:
+        return False
+
+    # child rows first, so foreign keys don't block the delete
+    supabase.table('attendance_logs').delete().eq('subject_id',subject_id).execute()
+    supabase.table('subject_students').delete().eq('subject_id',subject_id).execute()
+    response=supabase.table('subjects').delete().eq('subject_id',subject_id).eq('teacher_id',teacher_id).execute()
+    return bool(response.data)
+
+def update_student_voice(student_id,voice_embedding):
+    response=supabase.table('students').update({'voice_embedding':voice_embedding}).eq('student_id',student_id).execute()
+    return response.data
+
 def enroll_student_to_subject(student_id,subject_id):
     data={'student_id':student_id,'subject_id':subject_id}
     response=supabase.table('subject_students').insert(data).execute()
@@ -78,6 +99,11 @@ def unenroll_student_to_subject(student_id,subject_id):
 def get_student_subject(student_id):
     response=supabase.table('subject_students').select('*,subjects(*)').eq('student_id',student_id).execute()
     return response.data
+
+def get_teacher_names(teacher_ids):
+    # returns {teacher_id: name}; only these two columns, never the password hash
+    response=supabase.table('teachers').select('teacher_id,name').in_('teacher_id',list(teacher_ids)).execute()
+    return {t['teacher_id']:t['name'] for t in response.data}
 
 def get_student_attendance(student_id):
     response=supabase.table('attendance_logs').select('*,subjects(*)').eq('student_id',student_id).execute()

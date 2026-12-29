@@ -5,11 +5,12 @@ from src.components.header import header_dashboard
 from src.database.db import create_teacher,check_teacher_exists,teacher_login,get_teacher_subjects,get_attendance_for_teacher
 from src.components.create_subject_dialog import create_subject_dialog
 from src.components.share_subject_dialog import share_subject_dialog
+from src.components.delete_subject_confirmation_dialog import delete_subject_confirm_dialog
 from src.components.subject_card import subject_card
 from src.components.add_photo_dialog import add_photo_dialog
 import numpy as np
 from src.pipelines.face_pipeline import predict_attendance
-from src.components.attendance_result_dialog import attendance_result_dialog
+from src.components.attendance_result_dialog import attendance_result_dialog,add_to_pending,get_pending
 from src.components.voice_attendance_dialog import voice_attendance_dialog
 
 from src.database.config import supabase
@@ -44,6 +45,7 @@ def  teacher_dashboard():
             st.session_state['login_type']=None
             st.session_state['is_logged_in']=False
             del st.session_state.teacher_data
+            st.session_state.pop('pending_attendance',None)
             st.rerun()
             
     st.space()
@@ -148,43 +150,20 @@ def teacher_tab_take_attendance():
                             all_detected_ids.setdefault(student_id,[]).append(f"photo {idx+1}")
                             
                 
-                enrolled_res=supabase.table('subject_students').select("*,students(*)").eq('subject_id',selected_subject_id).execute()   
-                enrolled_students=enrolled_res.data
-                
-                if not enrolled_students:
-                    st.warning("No students enrolled in this course")
-                    
-                else:
-                    results,attendance_to_log=[],[] #show on screen & store in DB
-                    
-                    current_timestamp= datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
-                    
-                    for node in enrolled_students:
-                        student=node['students']
-                        src=all_detected_ids.get(int(student['student_id']),[])
-                        is_present=len(src)>0
-                        
-                        results.append({
-                            "Name":student['name'],
-                            "ID":student['student_id'],
-                            "Source":", ".join(src) if is_present else "-",
-                            "Status":"✅Present" if is_present else "❌ Absent" 
-                        })
-                        
-                        attendance_to_log.append({
-                            'subject_id': selected_subject_id,
-                            'student_id': student['student_id'],
-                            'timestamp': current_timestamp,
-                            'is_present': bool(is_present)
-                        })
-                        
-                    attendance_result_dialog(pd.DataFrame(results),attendance_to_log)
-                    
-                            
+                add_to_pending(selected_subject_id,all_detected_ids)
+                attendance_result_dialog(selected_subject_id)
+
+
     with c3:
         if st.button('Voice Attendance',width='stretch',type='primary',icon=':material/adaptive_audio_mic:'):
             # Use Voice Attendance
+            st.session_state.voice_analyzed=None
             voice_attendance_dialog(selected_subject_id)
+
+    if get_pending(selected_subject_id):
+        st.info('This subject has attendance that is not saved yet. Face and voice results are combined into one class.')
+        if st.button('Review & Save',type='primary',width='stretch',icon=':material/fact_check:'):
+            attendance_result_dialog(selected_subject_id)
             
                 
             
@@ -216,16 +195,21 @@ def teacher_tab_manage_subjects():
                 ("⏰", "Classes", sub['total_classes']),
             ]
         
-            def share_btn():
-                if st.button(f"Share Code: {sub['subject_code']}", key=f"share_{sub['subject_code']}", icon=":material/share:", width='stretch'):
-                    share_subject_dialog(sub['name'],sub['subject_code'])
-        
+            def card_buttons():
+                b1,b2=st.columns([3,1])
+                with b1:
+                    if st.button(f"Share Code: {sub['subject_code']}", key=f"share_{sub['subject_id']}", icon=":material/share:", width='stretch'):
+                        share_subject_dialog(sub['name'],sub['subject_code'])
+                with b2:
+                    if st.button('Delete', key=f"delete_{sub['subject_id']}", type='tertiary', icon=":material/delete:", width='stretch'):
+                        delete_subject_confirm_dialog(sub['subject_id'],teacher_id,sub['name'])
+
             subject_card(
                 name=sub['name'],
                 code=sub['subject_code'],
                 section=sub['section'],
                 stats=stats,
-                footer_callback=share_btn
+                footer_callback=card_buttons
             )
     else:
         st.info("No SUBJECT FOUND. CREATE IT..")
@@ -363,7 +347,8 @@ def teacher_screen_login():
     with btn2:
         if st.button('Register Instead',icon=':material/passkey:',type='primary',width='stretch'):
             st.session_state.teacher_login_type='register'
-            
+            st.rerun()
+
         
         
 def teacher_screen_register():
@@ -404,6 +389,7 @@ def teacher_screen_register():
     with btn2:
         if st.button('Login Instead',icon=':material/passkey:',type='primary',width='stretch'):
             st.session_state.teacher_login_type='login'
+            st.rerun()
         
         
         

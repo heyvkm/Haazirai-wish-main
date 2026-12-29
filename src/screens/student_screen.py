@@ -7,11 +7,12 @@ from PIL import Image
 
 from src.pipelines.face_pipeline import predict_attendance,get_face_embedding,train_classifier
 from src.pipelines.voice_pipeline import get_voice_embedding
-from src.database.db import get_all_students,create_student,get_student_subject,get_student_attendance,unenroll_student_to_subject
+from src.database.db import get_all_students,create_student,get_student_subject,get_student_attendance,unenroll_student_to_subject,get_teacher_names
 import time
 
-from src.components.enroll_dialog import enroll_dialog
+from src.components.enroll_dialog import enroll_dialog,join_subject_dialog
 from src.components.subject_card import subject_card
+from src.components.voice_enroll_dialog import voice_enroll_dialog
 from src.components.unenroll_confirmation_dialog import unenroll_confirm_dialog
 from src.components.already_registered_dialog import already_registered_dialog
 
@@ -32,7 +33,15 @@ def student_dashboard():
             st.rerun()
                 
     st.space()
-    
+
+    if not student_data.get('voice_embedding'):
+        st.warning("🎤 You haven't added your voice yet. Add it so that voice attendance can mark you present.")
+        if st.button('Add Voice',key='add_voice',type='primary'):
+            voice_enroll_dialog(student_id)
+    else:
+        if st.button('Update Voice',key='update_voice',type='tertiary',icon=':material/mic:'):
+            voice_enroll_dialog(student_id)
+
     c1,c2=st.columns(2)
     with c1:
         st.header("Your Enrolled Subject")
@@ -41,14 +50,21 @@ def student_dashboard():
             enroll_dialog()
     
     st.divider()
-    
+
+    # code from share link / QR: use it once, and drop it from the URL so logout goes back to home
+    join_code=st.session_state.pop('join_code',None)
+    if join_code:
+        st.query_params.pop('join-code',None)
+        join_subject_dialog(join_code)
+
     with st.spinner('Loading your enrolled subjects..'):
         subjects=get_student_subject(student_id)
         if not subjects:
             st.info("You are not enrolled in any subject.")
             return
         logs=get_student_attendance(student_id)
-        
+        teacher_names=get_teacher_names({s['subjects']['teacher_id'] for s in subjects})
+
     stats_map={}
     
     for log in logs:
@@ -90,7 +106,8 @@ def student_dashboard():
             subject_card(
                 name=sub['name'], 
                 code=sub['subject_code'], 
-                section=sub['section'], 
+                section=sub['section'],
+                teacher=teacher_names.get(sub['teacher_id']),
                 stats=[
                     ("🗓️", "Total Classes", stats["total"]),
                     ("✅", "Present", stats["attended"]),
@@ -187,8 +204,11 @@ def student_screen():
                             
                             voice_emb=None
                             if audio_data:
-                                voice_emb=get_voice_embedding(audio_data.read())
-                                
+                                voice_emb,problem=get_voice_embedding(audio_data.getvalue())
+                                if problem:
+                                    st.error(f"{problem} (Or remove the recording to skip voice for now.)")
+                                    st.stop()
+
                             response_data=create_student(new_name,face_embedding=face_emb,voice_embedding=voice_emb)
                             
                             if response_data:

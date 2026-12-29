@@ -1,11 +1,12 @@
 import streamlit as st
 import segno
 import io
+from urllib.parse import quote
 
 @st.dialog("Share Class Link")
 def share_subject_dialog(sub_name,sub_code):
     APP_URL = "https://haazirai-main.streamlit.app"
-    join_url = f"{APP_URL}/?join-code={sub_code.upper()}"
+    join_url = f"{APP_URL}/?join-code={quote(sub_code.upper(),safe='')}"
     
     qr=segno.make(join_url)
     out=io.BytesIO()

@@ -90,7 +90,7 @@ def predict_attendance(class_image_np):
     
     model_data=get_trained_model()
     
-    if model_data is None:
+    if not model_data:
         print("No trained model")
         return {}, [], len(encodings)
     
